@@ -10,6 +10,11 @@ const nextConfig: NextConfig = {
     ".prisma/client",
     "@prisma/adapter-neon",
   ],
+  // Node hosts (e.g. Hostinger) run Next's standalone output, whose file tracing misses the
+  // Prisma query-compiler wasm (read via a runtime path) -> ENOENT on first query. Force it in.
+  outputFileTracingIncludes: {
+    "/**/*": ["./node_modules/.prisma/client/query_compiler_bg.wasm"],
+  },
   webpack: (config, { dev }) => {
     if (!dev) {
       config.devtool = false;
