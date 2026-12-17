@@ -26,6 +26,12 @@ export default function StudioPage() {
   const [driveFolderId, setDriveFolderId] = useState("");
   const [creating, setCreating] = useState(false);
 
+  // Deleting: one job at a time shows its confirmation.
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
   const loadJobs = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -50,6 +56,7 @@ export default function StudioPage() {
     e.preventDefault();
     setCreating(true);
     setError(null);
+    setNotice(null);
     try {
       const res = await fetch("/api/studio/jobs", {
         method: "POST",
@@ -64,6 +71,44 @@ export default function StudioPage() {
       setError(e instanceof Error ? e.message : "Error");
     } finally {
       setCreating(false);
+    }
+  }
+
+  function askDelete(jobId: string) {
+    setConfirmDeleteId(jobId);
+    setDeleteError(null);
+    setNotice(null);
+  }
+
+  async function deleteJob(job: JobRow) {
+    setDeletingId(job.id);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/studio/jobs/${encodeURIComponent(job.id)}`, {
+        method: "DELETE",
+      });
+      // 404 means it is already gone (say, deleted on another device): drop it here too.
+      if (!res.ok && res.status !== 404) {
+        throw new Error(
+          res.status === 401
+            ? "You were signed out. Sign in again, then delete the job."
+            : "Could not delete the job. Please try again."
+        );
+      }
+      setJobs((prev) => prev.filter((j) => j.id !== job.id));
+      setConfirmDeleteId(null);
+      setNotice(`Deleted “${job.title}”.`);
+    } catch (e) {
+      setDeleteError(
+        // fetch itself throws a TypeError when the phone has no connection.
+        e instanceof TypeError
+          ? "Could not reach the server. Check your connection and try again."
+          : e instanceof Error
+            ? e.message
+            : "Could not delete the job. Please try again."
+      );
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -159,6 +204,14 @@ export default function StudioPage() {
 
       <div className="mt-12">
         <h2 className="text-lg font-medium text-white">Your jobs</h2>
+        {notice && (
+          <p
+            role="status"
+            className="mt-4 rounded-lg border border-emerald-900/60 bg-emerald-950/30 px-4 py-3 text-sm text-emerald-200"
+          >
+            {notice}
+          </p>
+        )}
         {loading && (
           <p className="mt-4 text-sm text-zinc-500">Loading…</p>
         )}
@@ -214,6 +267,65 @@ export default function StudioPage() {
                     </button>
                   </div>
                 </div>
+              </div>
+              <div className="mt-4 border-t border-zinc-800 pt-3">
+                {confirmDeleteId === job.id ? (
+                  <div>
+                    <p className="text-sm font-medium text-white">
+                      Delete “{job.title}”?
+                    </p>
+                    <p className="mt-1 text-sm text-zinc-400">
+                      The client link and your board stop working.
+                      {job._count.selections > 0 && (
+                        <>
+                          {" "}
+                          Its {job._count.selections} saved selection(s) are
+                          removed too, so download them from{" "}
+                          <a
+                            href={job.photographerUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-emerald-400 underline hover:text-emerald-300"
+                          >
+                            your board
+                          </a>{" "}
+                          first if you still need them.
+                        </>
+                      )}{" "}
+                      Photos in Google Drive are not touched.
+                    </p>
+                    {deleteError && (
+                      <p className="mt-2 text-sm text-red-300">{deleteError}</p>
+                    )}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void deleteJob(job)}
+                        disabled={deletingId === job.id}
+                        className="rounded-xl bg-red-600 px-4 py-3 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50"
+                      >
+                        {deletingId === job.id ? "Deleting…" : "Yes, delete job"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        disabled={deletingId === job.id}
+                        className="rounded-xl border border-zinc-700 px-4 py-3 text-sm text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => askDelete(job.id)}
+                    disabled={deletingId !== null}
+                    className="-ml-2 rounded-lg px-2 py-3 text-sm text-zinc-500 hover:bg-zinc-800 hover:text-red-300 disabled:opacity-50"
+                  >
+                    Delete job
+                  </button>
+                )}
               </div>
             </li>
           ))}
