@@ -2,6 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  GRID_THUMB_SIZE,
+  PhotoViewer,
+  driveImageAtSize,
+} from "@/components/PhotoViewer";
 
 type DriveEntry = {
   id: string;
@@ -49,6 +54,7 @@ export function JobWorkspace({ customerToken }: { customerToken: string }) {
 
   const [selected, setSelected] = useState<SelectedMap>({});
   const [imagesOnly, setImagesOnly] = useState(true);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
   const [jobTitle, setJobTitle] = useState("");
   const [photographerUrl, setPhotographerUrl] = useState<string | null>(null);
@@ -129,6 +135,21 @@ export function JobWorkspace({ customerToken }: { customerToken: string }) {
     });
   }, [entries, imagesOnly]);
 
+  // Files with a preview open in the full-screen viewer (zoom + swipe).
+  const viewable = useMemo(
+    () =>
+      visibleEntries.filter((e) => !isFolder(e.mimeType) && !!e.thumbnailLink),
+    [visibleEntries]
+  );
+
+  // Near the end of what is loaded: fetch the next page so swiping continues.
+  function showInViewer(i: number) {
+    setViewerIndex(i);
+    if (listToken && !loadingDrive && i >= viewable.length - 3) {
+      void fetchPage(listToken);
+    }
+  }
+
   function enterFolder(c: Crumb) {
     setCrumbs((prev) => [...prev, c]);
   }
@@ -151,6 +172,16 @@ export function JobWorkspace({ customerToken }: { customerToken: string }) {
     } finally {
       setSaving(false);
     }
+  }
+
+  function openEntry(entry: DriveEntry) {
+    if (isFolder(entry.mimeType)) {
+      enterFolder({ id: entry.id, name: entry.name });
+      return;
+    }
+    const i = viewable.findIndex((e) => e.id === entry.id);
+    if (i >= 0) showInViewer(i);
+    else toggleFile(entry);
   }
 
   function toggleFile(entry: DriveEntry) {
@@ -194,8 +225,9 @@ export function JobWorkspace({ customerToken }: { customerToken: string }) {
           </Link>
           <h1 className="mt-3 text-2xl font-semibold text-white">{jobTitle}</h1>
           <p className="mt-2 max-w-xl text-sm text-zinc-400">
-            Browse the gallery folder your photographer set up. Tap thumbnails to
-            select images, then save. No Google sign-in required on your side.
+            Browse the gallery folder your photographer set up. Tap a photo to
+            see it large and zoom in. Tap + (or Select in the large view) to
+            pick it, then save. No Google sign-in required on your side.
           </p>
         </div>
         <div className="flex flex-col items-end gap-2">
@@ -292,58 +324,74 @@ export function JobWorkspace({ customerToken }: { customerToken: string }) {
           const folder = isFolder(entry.mimeType);
           const picked = !folder && !!selected[entry.id];
           return (
-            <button
+            <div
               key={entry.id}
-              type="button"
-              onClick={() =>
-                folder
-                  ? enterFolder({ id: entry.id, name: entry.name })
-                  : toggleFile(entry)
-              }
-              className={`group flex flex-col overflow-hidden rounded-xl border text-left transition ${
+              className={`group relative overflow-hidden rounded-xl border transition ${
                 picked
                   ? "border-amber-500 ring-1 ring-amber-500/40"
                   : "border-zinc-800 hover:border-zinc-600"
               }`}
             >
-              <div className="relative aspect-square bg-zinc-900">
-                {folder ? (
-                  <div className="flex h-full items-center justify-center text-4xl">
-                    📁
-                  </div>
-                ) : entry.thumbnailLink ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={entry.thumbnailLink}
-                    alt=""
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <div className="flex h-full items-center justify-center text-xs text-zinc-600">
-                    No preview
-                  </div>
-                )}
-                {!folder && (
+              <button
+                type="button"
+                onClick={() => openEntry(entry)}
+                aria-label={
+                  folder ? `Open folder ${entry.name}` : `View ${entry.name}`
+                }
+                className="flex w-full flex-col text-left"
+              >
+                <div className="relative aspect-square w-full overflow-hidden bg-zinc-900">
+                  {folder ? (
+                    <div className="flex h-full items-center justify-center text-4xl">
+                      📁
+                    </div>
+                  ) : entry.thumbnailLink ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={driveImageAtSize(entry.thumbnailLink, GRID_THUMB_SIZE)}
+                      alt=""
+                      loading="lazy"
+                      draggable={false}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center text-xs text-zinc-600">
+                      No preview
+                    </div>
+                  )}
+                </div>
+                <div className="border-t border-zinc-800 p-2">
+                  <p className="truncate text-xs font-medium text-zinc-200">
+                    {entry.name}
+                  </p>
+                  {folder && (
+                    <p className="text-[10px] text-zinc-500">Open folder</p>
+                  )}
+                </div>
+              </button>
+              {!folder && (
+                <button
+                  type="button"
+                  onClick={() => toggleFile(entry)}
+                  aria-pressed={picked}
+                  aria-label={
+                    picked ? `Unselect ${entry.name}` : `Select ${entry.name}`
+                  }
+                  className="absolute right-0 top-0 flex h-12 w-12 items-center justify-center"
+                >
                   <span
-                    className={`absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold ${
+                    className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold shadow ${
                       picked
                         ? "bg-amber-500 text-zinc-950"
-                        : "border border-zinc-600 bg-zinc-950/80 text-zinc-400"
+                        : "border border-zinc-500 bg-zinc-950/80 text-zinc-200"
                     }`}
                   >
                     {picked ? "✓" : "+"}
                   </span>
-                )}
-              </div>
-              <div className="border-t border-zinc-800 p-2">
-                <p className="truncate text-xs font-medium text-zinc-200">
-                  {entry.name}
-                </p>
-                {folder && (
-                  <p className="text-[10px] text-zinc-500">Open folder</p>
-                )}
-              </div>
-            </button>
+                </button>
+              )}
+            </div>
           );
         })}
       </div>
@@ -359,6 +407,21 @@ export function JobWorkspace({ customerToken }: { customerToken: string }) {
             Load more in this folder
           </button>
         </div>
+      )}
+
+      {viewerIndex != null && viewable[viewerIndex] && (
+        <PhotoViewer
+          items={viewable}
+          index={viewerIndex}
+          onIndexChange={showInViewer}
+          onClose={() => setViewerIndex(null)}
+          isSelected={(id) => !!selected[id]}
+          onToggleSelect={(item) => {
+            const entry = viewable.find((e) => e.id === item.id);
+            if (entry) toggleFile(entry);
+          }}
+          selectedCount={selectedCount}
+        />
       )}
     </div>
   );
