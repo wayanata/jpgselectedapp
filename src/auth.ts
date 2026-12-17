@@ -14,7 +14,7 @@ const googleClientSecret =
 /**
  * PrismaAdapter only when explicitly enabled, using runtime env reads (see `read-env.ts`).
  */
-function usePrismaAdapter(): boolean {
+function prismaAdapterEnabled(): boolean {
   if (readProcessEnv("SKIP_PRISMA_ADAPTER") === "1") return false;
   if (readProcessEnv("AUTH_USE_PRISMA_ADAPTER") !== "1") return false;
   const url = readProcessEnv("DATABASE_URL");
@@ -55,15 +55,54 @@ const sessionCallback = {
   },
 };
 
+/**
+ * Auth.js never updates a linked Account's tokens on later sign-ins, so a stale refresh token
+ * (e.g. from another OAuth client) would stay forever and break Drive access for pick links.
+ * Store the fresh Google tokens on every sign-in.
+ */
+const events = {
+  async signIn({
+    account,
+  }: {
+    account?: {
+      provider: string;
+      providerAccountId: string;
+      access_token?: string;
+      refresh_token?: string;
+      expires_at?: number;
+      scope?: string;
+      id_token?: string;
+      token_type?: string;
+    } | null;
+  }) {
+    if (!account || account.provider !== "google" || !prismaAdapterEnabled()) return;
+    await prisma.account.updateMany({
+      where: {
+        provider: "google",
+        providerAccountId: account.providerAccountId,
+      },
+      data: {
+        access_token: account.access_token ?? null,
+        expires_at: account.expires_at ?? null,
+        scope: account.scope ?? null,
+        id_token: account.id_token ?? null,
+        token_type: account.token_type ?? null,
+        ...(account.refresh_token ? { refresh_token: account.refresh_token } : {}),
+      },
+    });
+  },
+};
+
 /** Lazy config so each Auth invocation sees current env. */
 export const { handlers, auth, signIn, signOut } = NextAuth(async () => ({
   secret: process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET,
-  ...(usePrismaAdapter()
+  ...(prismaAdapterEnabled()
     ? { adapter: PrismaAdapter(prisma) }
     : { session: { strategy: "jwt" } }),
   trustHost: true,
   providers: [googleProvider],
   callbacks: sessionCallback,
+  events,
 }));
 
 declare module "next-auth" {
