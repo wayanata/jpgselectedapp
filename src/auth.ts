@@ -76,10 +76,14 @@ const events = {
     } | null;
   }) {
     if (!account || account.provider !== "google" || !prismaAdapterEnabled()) return;
-    await prisma.account.updateMany({
+    // `update` on the unique key is one query; `updateMany` needs a transaction, which the
+    // Neon HTTP adapter rejects ("Transactions are not supported in HTTP mode").
+    await prisma.account.update({
       where: {
-        provider: "google",
-        providerAccountId: account.providerAccountId,
+        provider_providerAccountId: {
+          provider: "google",
+          providerAccountId: account.providerAccountId,
+        },
       },
       data: {
         access_token: account.access_token ?? null,
