@@ -265,8 +265,8 @@ export function JobWorkspace({ customerToken }: { customerToken: string }) {
             </button>
           </div>
           <p className="mt-2 text-xs text-zinc-500">
-            Send this to your photographer when you&apos;re ready — they sort picks
-            without needing your Google account.
+            Send this to your photographer when you&apos;re ready — they can see and
+            download your picks without needing your Google account.
           </p>
         </div>
       )}
