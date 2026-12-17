@@ -195,7 +195,7 @@ export default function StudioPage() {
                 </div>
                 <div>
                   <p className="text-[10px] uppercase tracking-wide text-zinc-500">
-                    Your board (sort picks)
+                    Your board (view and download picks)
                   </p>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
                     <code className="break-all text-xs text-zinc-400">
