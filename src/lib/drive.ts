@@ -199,3 +199,82 @@ export function isFolder(mimeType?: string | null) {
 export function isImageMime(mimeType?: string | null) {
   return !!mimeType?.startsWith("image/");
 }
+
+export type OpenedDriveFile = {
+  stream: ReadableStream<Uint8Array>;
+  size: number;
+};
+
+/**
+ * For downloads: returns a function that opens one Drive file as a byte stream
+ * with the photographer's token. File IDs come from what the client saved, so
+ * each file must sit inside the job's Drive folder; anything else (or a file that
+ * is gone, or a Google Doc with no raw bytes) opens as null.
+ */
+export async function openJobFiles(
+  photographerUserId: string,
+  rootFolderId: string
+) {
+  let accessToken = await getValidAccessToken(
+    await loadGoogleAccount(photographerUserId)
+  );
+  let checkedAt = Date.now();
+  const folderAllowed = new Map<string, boolean>([[rootFolderId, true]]);
+
+  // Access tokens last about an hour and a big ZIP can take longer, so look again
+  // every minute; getValidAccessToken refreshes once under 2 minutes are left.
+  async function token() {
+    if (Date.now() - checkedAt > 60_000) {
+      accessToken = await getValidAccessToken(
+        await loadGoogleAccount(photographerUserId)
+      );
+      checkedAt = Date.now();
+    }
+    return accessToken;
+  }
+
+  return async function open(fileId: string): Promise<OpenedDriveFile | null> {
+    const t = await token();
+    const base = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`;
+    let meta: {
+      mimeType?: string;
+      size?: string;
+      parents?: string[];
+      trashed?: boolean;
+    };
+    try {
+      meta = await driveJson(
+        `${base}?fields=mimeType,size,parents,trashed&supportsAllDrives=true`,
+        t
+      );
+    } catch {
+      return null;
+    }
+    const parent = meta.parents?.[0];
+    if (
+      meta.trashed ||
+      !parent ||
+      meta.size == null ||
+      meta.mimeType?.startsWith("application/vnd.google-apps.")
+    ) {
+      return null;
+    }
+    let allowed = folderAllowed.get(parent);
+    if (allowed === undefined) {
+      allowed = await isFolderUnderRoot(t, parent, rootFolderId).catch(
+        () => false
+      );
+      folderAllowed.set(parent, allowed);
+    }
+    if (!allowed) return null;
+
+    const res = await fetch(`${base}?alt=media&supportsAllDrives=true`, {
+      headers: { Authorization: `Bearer ${t}` },
+    });
+    if (!res.ok || !res.body) {
+      await res.body?.cancel();
+      return null;
+    }
+    return { stream: res.body, size: Number(meta.size) };
+  };
+}
