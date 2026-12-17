@@ -59,13 +59,21 @@ export function JobWorkspace({ customerToken }: { customerToken: string }) {
   const [jobTitle, setJobTitle] = useState("");
   const [photographerUrl, setPhotographerUrl] = useState<string | null>(null);
   const [loadingJob, setLoadingJob] = useState(true);
+  // Why the job could not be opened: "gone" when the link matches no job (the
+  // photographer deleted it, or the link is incomplete), "failed" otherwise.
+  const [jobProblem, setJobProblem] = useState<"gone" | "failed" | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
 
   const loadJob = useCallback(async () => {
     setLoadingJob(true);
+    setJobProblem(null);
     try {
       const res = await fetch(`/api/pick/${customerToken}/job`);
+      if (res.status === 404) {
+        setJobProblem("gone");
+        return;
+      }
       if (!res.ok) throw new Error("Could not load job");
       const data = await res.json();
       setJobTitle(data.job.title);
@@ -83,8 +91,8 @@ export function JobWorkspace({ customerToken }: { customerToken: string }) {
         };
       }
       setSelected(next);
-    } catch (e) {
-      setDriveError(e instanceof Error ? e.message : "Error loading job");
+    } catch {
+      setJobProblem("failed");
     } finally {
       setLoadingJob(false);
     }
@@ -209,6 +217,33 @@ export function JobWorkspace({ customerToken }: { customerToken: string }) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center text-zinc-500">
         Loading job…
+      </div>
+    );
+  }
+
+  // No workspace (instructions, Save button, folder) when there is no job to
+  // pick from: just say what happened and what to do.
+  if (jobProblem) {
+    const gone = jobProblem === "gone";
+    return (
+      <div className="mx-auto flex min-h-[40vh] w-full max-w-md flex-col items-center justify-center px-6 py-12 text-center">
+        <h1 className="text-xl font-semibold text-white">
+          {gone ? "This link is no longer active" : "Could not load this page"}
+        </h1>
+        <p className="mt-3 text-sm leading-relaxed text-zinc-400">
+          {gone
+            ? "Your photographer may have closed this selection, or the link is incomplete. Please ask them for a new link."
+            : "Check your connection and try again."}
+        </p>
+        {!gone && (
+          <button
+            type="button"
+            onClick={() => void loadJob()}
+            className="mt-6 rounded-xl bg-amber-500 px-5 py-3 text-sm font-medium text-zinc-950 hover:bg-amber-400"
+          >
+            Try again
+          </button>
+        )}
       </div>
     );
   }
